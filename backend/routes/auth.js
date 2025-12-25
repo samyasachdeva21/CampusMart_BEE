@@ -1,10 +1,9 @@
 const express = require('express');
-const jwt = require('jsonwebtoken');
+const router = express.Router();
 const User = require('../models/User');
+const jwt = require('jsonwebtoken');
 const { auth } = require('../middleware/auth');
 const { uploadSingle } = require('../middleware/upload');
-
-const router = express.Router();
 
 // Generate JWT token
 const generateToken = (userId) => {
@@ -18,10 +17,18 @@ router.post('/register', async (req, res) => {
   try {
     const { name, email, password, role, phone, college, studentId, vendorDetails } = req.body;
 
-    // Check if user already exists
+    // Check if user already exists with email
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ message: 'User already exists with this email' });
+    }
+
+    // Check if student ID already exists (for student registration)
+    if (role === 'student' && studentId) {
+      const existingStudent = await User.findOne({ studentId });
+      if (existingStudent) {
+        return res.status(400).json({ message: 'Student ID already exists. Please use a different Student ID.' });
+      }
     }
 
     // Validate required fields based on role
@@ -76,7 +83,27 @@ router.post('/register', async (req, res) => {
     });
   } catch (error) {
     console.error('Registration error:', error);
-    res.status(500).json({ message: 'Server error during registration' });
+    
+    // Handle specific MongoDB errors
+    if (error.code === 11000) {
+      // Duplicate key error
+      if (error.keyPattern && error.keyPattern.email) {
+        return res.status(400).json({ message: 'Email already exists. Please use a different email address.' });
+      }
+      if (error.keyPattern && error.keyPattern.studentId) {
+        return res.status(400).json({ message: 'Student ID already exists. Please use a different Student ID.' });
+      }
+      return res.status(400).json({ message: 'Duplicate information detected. Please check your details.' });
+    }
+    
+    // Handle validation errors
+    if (error.name === 'ValidationError') {
+      const messages = Object.values(error.errors).map(err => err.message);
+      return res.status(400).json({ message: messages.join(', ') });
+    }
+    
+    // Generic server error
+    res.status(500).json({ message: 'Server error during registration. Please try again.' });
   }
 });
 
